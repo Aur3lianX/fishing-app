@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e3a47">
+<title>Fish On</title>
+<meta name="description" content="Fishing companion: photo fish ID, can-I-keep-it regulations, tides, moon, feeding times, weather and a catch log.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<style>
+:root{color-scheme:light dark;--sea:#0e3a47;--sea2:#15596b;--foam:#eaf4f3;--bg:light-dark(#f4eee3,#0a1b21);--card:light-dark(#fff,#11303a);--ink:light-dark(#102a33,#e7f0f1);--mute:light-dark(#5a7077,#9fb5ba);--line:light-dark(#e2e6e2,#1f4552);--acc:#ff6a3d;--ok:#1d8a57;--warn:#c98200;--bad:#cf3a2c;--hero-ink:#f4eee3}
+:root[data-night]{color-scheme:dark;--sea:#140000;--sea2:#2a0303;--bg:#000;--card:#110000;--ink:#ff5b4d;--mute:#b2392f;--line:#3a0b08;--acc:#ff3b2b;--ok:#ff5b4d;--warn:#ff5b4d;--bad:#ff2a1a;--hero-ink:#ff5b4d;--foam:#ff5b4d}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+h1{font-size:30px;line-height:1.1;margin:8px 0 14px}
+h2{font-size:15px;margin:0 0 8px;color:var(--mute);font-weight:600}
+button,.btnlike,input,select,textarea{font:inherit;color:inherit}
+button,.btnlike{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 14px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+button:focus-visible,input:focus-visible,select:focus-visible,.btnlike:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+input,select,textarea{font-size:16px;min-height:44px;width:100%;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:8px 12px}
+textarea{min-height:80px}
+label{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
+svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.btn-acc{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+.big{width:100%;min-height:56px;font-size:18px;border-radius:14px}
+.hint{color:var(--mute);font-size:14px;margin:8px 0}
+.pad{padding:16px;max-width:680px;margin:0 auto}
+.card{background:var(--card);border-radius:16px;padding:16px;margin:0 0 14px;border:1px solid var(--line)}
+.rows{list-style:none;margin:0;padding:0}
+.rows li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+.rows li:first-child{border-top:0}
+.rows b{font-weight:600}
+a{color:var(--acc)}
+label.btnlike{margin:0;color:var(--ink);font-size:16px}
+#toast{position:fixed;left:50%;bottom:calc(140px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#102a33;color:#fff;padding:12px 16px;border-radius:12px;max-width:min(92vw,520px);font-size:15px;z-index:50;box-shadow:0 6px 24px #0005}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--sea);color:var(--hero-ink);padding:calc(10px + env(safe-area-inset-top)) 12px 6px;position:sticky;top:0;z-index:20}
+.bar{display:flex;align-items:center;gap:8px;max-width:680px;margin:0 auto}
+.loc{flex:1;justify-content:flex-start;background:transparent;border:0;color:inherit;padding:0 4px;text-align:left}
+.loc span{display:flex;flex-direction:column;line-height:1.2;overflow:hidden}
+.loc b{font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.loc small{opacity:.8;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib{width:44px;padding:0;background:#ffffff14;border-color:#ffffff30;color:inherit}
+</style>
+<header class="top">
+  <div class="bar">
+    <button id="locBtn" class="loc" aria-label="Change location">
+      <svg class="i" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
+      <span><b id="locName">Fish On</b><small id="locSub">Tap to pick a spot</small></span>
+    </button>
+    <button id="gpsBtn" class="ib" aria-label="Use my GPS location"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+    <button id="nightBtn" class="ib" aria-label="Night mode"><svg class="i" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg></button>
+  </div>
+</header>
+
+<main>
+<style>
+.tidehero{background:var(--sea);color:var(--hero-ink);padding:6px 16px 14px}
+.tidehero>div{max-width:680px;margin:0 auto}
+.now{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:end}
+.now .lab{display:block;font-size:13px;opacity:.8}
+.now strong{display:block;font-size:34px;line-height:1.05;font-weight:700}
+.now .next{text-align:right}
+.now .next strong{font-size:24px}
+.now small{opacity:.85;font-size:14px}
+svg.tide{display:block;width:100%;height:200px;margin-top:8px}
+.stn{display:flex;align-items:center;gap:8px;margin-top:6px}
+.stn label{margin:0;color:inherit;opacity:.8;white-space:nowrap;font-size:13px}
+.stn select{background:#ffffff14;border-color:#ffffff30;color:inherit;min-height:40px;font-size:14px}
+.stn select option{color:#102a33}
+.cards{padding:14px 16px 0;max-width:680px;margin:0 auto}
+.rating{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.rating strong{font-size:24px}
+.dots{display:flex;gap:5px}.dots i{width:12px;height:12px;border-radius:50%;background:var(--line)}.dots i.on{background:var(--acc)}
+.dayline{position:relative;height:34px;border-radius:8px;background:var(--line);overflow:hidden;margin-bottom:4px}
+.dayline .night{position:absolute;top:0;bottom:0;background:#0e3a4730}
+:root[data-night] .dayline .night{background:#ff5b4d18}
+.dayline .maj,.dayline .min{position:absolute;top:6px;bottom:6px;border-radius:5px;background:var(--acc)}
+.dayline .min{top:11px;bottom:11px;opacity:.6}
+.dayline .nowl{position:absolute;top:0;bottom:0;width:2px;background:var(--ink)}
+.ticks{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-bottom:6px}
+.moonrow{display:flex;gap:16px;align-items:center}
+.moonrow svg{width:84px;height:84px;flex:none}
+.moonrow strong{font-size:22px;display:block;line-height:1.15}
+.wxnow{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.wxnow strong{font-size:34px;line-height:1}
+.wind{font-size:18px;font-weight:600}
+.ttab{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.ttab h3{font-size:14px;margin:0 0 4px}
+.ttab div p{margin:2px 0;display:flex;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums}
+.hl-h{color:var(--acc);font-weight:600}
+</style>
+<section id="v-today" class="view">
+  <div class="tidehero"><div>
+    <div class="now">
+      <div><span class="lab">Tide now</span><strong id="tNow">—</strong><small id="tNowSub"></small></div>
+      <div class="next"><span class="lab" id="tNextLab">Next tide</span><strong id="tNext">—</strong><small id="tNextIn"></small></div>
+    </div>
+    <svg id="tideSvg" class="tide" role="img" aria-label="Tide curve for today"></svg>
+    <div class="stn"><label for="stnSel">Tide station</label><select id="stnSel"></select></div>
+  </div></div>
+  <div class="cards">
+    <article class="card"><h2>Feeding times (solunar)</h2>
+      <div class="rating"><strong id="rateTxt">—</strong><div class="dots" id="rateDots"></div></div>
+      <div class="dayline" id="dayline"></div>
+      <div class="ticks"><span>12a</span><span>6a</span><span>12p</span><span>6p</span><span>12a</span></div>
+      <ul class="rows" id="feedList"></ul>
+    </article>
+    <article class="card"><h2>Moon</h2><div class="moonrow"><svg id="moonSvg" viewBox="0 0 100 100" role="img" aria-label="Moon phase"></svg><div id="moonTxt"></div></div></article>
+    <article class="card"><h2>Weather and water</h2><div id="wx"><p class="hint">Loading forecast…</p></div></article>
+    <article class="card"><h2>Tide table</h2><div id="tideTable"></div><p class="hint" id="tideNote"></p></article>
+  </div>
+</section>
+
+<style>
+.shoot{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.shoot .big{min-height:96px;flex-direction:column;gap:6px;font-size:17px}
+.shoot svg.i{width:30px;height:30px}
+.typeit{display:flex;gap:8px;margin:12px 0}
+.typeit button{flex:none}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:4px 0 12px}
+.seg button{border:0;border-radius:0;background:var(--card)}
+.seg button[aria-checked=true]{background:var(--sea);color:var(--hero-ink);font-weight:700}
+.shot{width:100%;max-height:360px;object-fit:cover;border-radius:16px;display:block;margin:0 0 14px}
+.sp strong{font-size:28px;line-height:1.1;display:block}
+.sp em{color:var(--mute)}
+.chip{display:inline-block;font-size:13px;padding:2px 10px;border-radius:99px;background:var(--line);margin:6px 6px 0 0}
+.verdict{border-width:2px}
+.verdict .vh{font-size:24px;font-weight:800;line-height:1.15;margin-bottom:6px}
+.v-keep{border-color:var(--ok)}.v-keep .vh{color:var(--ok)}
+.v-release,.v-closed{border-color:var(--warn)}.v-release .vh,.v-closed .vh{color:var(--warn)}
+.v-prohibited{border-color:var(--bad)}.v-prohibited .vh{color:var(--bad)}
+.v-check .vh{color:var(--mute)}
+.kv{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:4px 12px;margin:10px 0 0}
+.kv dt{color:var(--mute);font-size:14px}.kv dd{margin:0}
+.src{font-size:14px}.src a{display:inline-block;margin:4px 10px 0 0}
+.sugg{width:100%;height:64px;border:0;margin-top:6px}
+.spin{display:inline-block;width:18px;height:18px;border:3px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:sp 0.8s linear infinite;vertical-align:-3px;margin-right:8px}
+@keyframes sp{to{transform:rotate(360deg)}}
+ul.plain{margin:6px 0 0;padding-left:20px}
+</style>
+<section id="v-id" class="view" hidden><div class="pad">
+  <h1>What did I catch?</h1>
+  <div class="shoot">
+    <label class="btnlike big btn-acc"><input type="file" accept="image/*" capture="environment" id="camIn" hidden><svg class="i" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Take a photo</label>
+    <label class="btnlike big"><input type="file" accept="image/*" id="galIn" hidden><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/></svg>From gallery</label>
+  </div>
+  <form id="typeForm" class="typeit"><input id="typeIn" placeholder="Or type it, e.g. bull shark" autocomplete="off" aria-label="Species name"><button>Look up</button></form>
+  <label>Where are you fishing? (changes which rules apply)</label>
+  <div class="seg" id="waterSeg" role="radiogroup" aria-label="Where are you fishing"><button type="button" role="radio" data-v="shore">Shore / pier</button><button type="button" role="radio" data-v="inshore">Inshore</button><button type="button" role="radio" data-v="offshore">Offshore</button></div>
+  <p class="hint" id="keyHint" hidden>First add your free Gemini key in <a href="#" data-go="set">Settings</a>.</p>
+  <div id="idOut"></div>
+</div></section>
+
+<style>
+.timer .tclock{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.timer .tclock strong{font-size:44px;font-variant-numeric:tabular-nums;line-height:1}
+.tbtns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.tbtns button:disabled{opacity:.4}
+.link{border:0;background:none;color:var(--mute);text-decoration:underline;min-height:36px;padding:0}
+.ent{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line);width:100%;border-radius:0;border-left:0;border-right:0;border-bottom:0;background:none;text-align:left;justify-content:flex-start;min-height:72px}
+.ent img,.ent .ph{width:60px;height:60px;border-radius:10px;object-fit:cover;flex:none;background:var(--line)}
+.ent span{display:flex;flex-direction:column;line-height:1.3;flex:1}
+.ent small{color:var(--mute)}
+.tag{font-size:12px;padding:1px 8px;border-radius:99px;background:var(--line);align-self:flex-start;margin-top:2px}
+.row3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:16px}
+#timerbar{position:fixed;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom));background:var(--acc);color:#fff;border:0;border-radius:0;font-weight:700;z-index:30;width:100%}
+</style>
+<section id="v-log" class="view" hidden><div class="pad">
+  <h1>Catch log</h1>
+  <article class="card timer"><h2>Fight timer</h2>
+    <div class="tclock"><span id="tPhase">Ready when you are</span><strong id="tClock">0:00</strong></div>
+    <div class="tbtns"><button id="tHook" class="btn-acc">Hooked</button><button id="tLand">Landed</button><button id="tRel">Released</button></div>
+    <p class="hint" id="tSplits"></p>
+    <button id="tReset" class="link">Reset timer</button>
+  </article>
+  <button id="newCatch" class="big btn-acc">Log a catch</button>
+  <p class="hint" id="logStats"></p>
+  <div id="logList"></div>
+  <div class="row3"><button id="expCsv">Export CSV</button><button id="expBak">Backup</button><label class="btnlike">Restore<input type="file" id="impBak" accept="application/json,.json" hidden></label></div>
+  <p class="hint">The log lives on this phone. Tap Backup now and then to save a copy.</p>
+</div></section>
+
+<style>
+.keyrow{display:flex;gap:8px}.keyrow button{flex:none}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:10px}
+.switch{display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px}
+.switch input{width:24px;height:24px;min-height:0}
+details summary{cursor:pointer;font-weight:600;min-height:28px}
+.spotli button{min-height:36px}
+</style>
+<section id="v-set" class="view" hidden><div class="pad">
+  <h1>Settings</h1>
+  <article class="card"><h2>Free Gemini key</h2>
+    <p class="hint">Get one at <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">aistudio.google.com</a>: Get API key, then Create API key, then copy. Never add billing there; that keeps it free. The key stays on this phone.</p>
+    <div class="keyrow"><input id="keyIn" type="password" autocomplete="off" placeholder="Paste your key" aria-label="Gemini API key"><button id="keyShow">Show</button></div>
+    <div class="row2"><button id="keySave" class="btn-acc">Save key</button><button id="keyTest">Test key</button></div>
+    <p id="keyMsg" class="hint"></p>
+  </article>
+  <article class="card"><h2>Saved spots</h2><ul id="spotList" class="rows"></ul>
+    <label for="spotName">Save where I am now as</label>
+    <div class="keyrow"><input id="spotName" placeholder="Spot name, e.g. Gasparilla bridge"><button id="addSpot">Save</button></div>
+  </article>
+  <article class="card"><h2>Display</h2><label class="switch"><input type="checkbox" id="nightChk"> Night mode: red light that keeps your night vision</label></article>
+  <details class="card"><summary>Advanced</summary>
+    <label for="mId">Photo ID models (first that works is used)</label><input id="mId">
+    <label for="mReg">Regulation lookup models (need Google Search)</label><input id="mReg">
+    <div class="row2"><button id="mSave">Save</button><button id="mReset">Defaults</button></div>
+  </details>
+  <article class="card"><h2>About</h2>
+    <p class="hint">Fish ID, bait tips and regulations come from Google's Gemini AI. Regulations are looked up live with Google Search, but AI can be wrong and rules change. Before you keep a fish, confirm with the official source (in Florida: <a href="https://myfwc.com/fishing/saltwater/recreational/" target="_blank" rel="noopener">FWC saltwater rules</a>). On Gemini's free tier, Google may use what you send to improve its products.</p>
+    <p class="hint">Tides are calculated on the phone from NOAA's harmonic data and work offline. Not for navigation. Weather from the National Weather Service; water temperature from NOAA stations when available.</p>
+  </article>
+</div></section>
+</main>
+
+<button id="timerbar" hidden></button>
+
+<style>
+nav.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding-bottom:env(safe-area-inset-bottom);z-index:40}
+nav.tabs button{border:0;border-radius:0;background:none;flex-direction:column;gap:2px;min-height:64px;font-size:12px;color:var(--mute)}
+nav.tabs button[aria-current=page]{color:var(--acc);font-weight:700}
+dialog{border:0;padding:0;border-radius:18px 18px 0 0;width:100%;max-width:680px;max-height:92vh;margin:auto auto 0;background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:#0008}
+.dh{position:sticky;top:0;background:var(--bg);display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);z-index:2}
+.dh h2{margin:0;font-size:18px;color:var(--ink)}
+.db{padding:4px 16px 24px}
+.g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 12px}
+.cond{font-size:14px;color:var(--mute);margin:10px 0 0}
+.dthumb{width:100%;max-height:220px;object-fit:cover;border-radius:12px;margin-top:10px}
+fieldset{border:1px solid var(--line);border-radius:12px;margin:14px 0 0;padding:4px 12px 12px}
+legend{font-weight:600;padding:0 6px}
+.radios label{display:flex;gap:10px;align-items:center;color:var(--ink);font-size:15px;margin:6px 0}
+.radios input{width:22px;height:22px;min-height:0;flex:none}
+.spots button{width:100%;justify-content:space-between;margin-top:8px}
+</style>
+<nav class="tabs" aria-label="Sections">
+  <button data-go="today" aria-current="page"><svg class="i" viewBox="0 0 24 24"><path d="M2 15c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2M2 20c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2"/><circle cx="12" cy="7" r="3"/></svg>Today</button>
+  <button data-go="id"><svg class="i" viewBox="0 0 24 24"><path d="M3 12c3-5 10-6 14-2l4-3v10l-4-3c-4 4-11 3-14-2z"/><circle cx="7.5" cy="11.5" r="1"/></svg>Identify</button>
+  <button data-go="log"><svg class="i" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>Log</button>
+  <button data-go="set"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</button>
+</nav>
+
+<dialog id="spotDlg"><div class="dh"><h2>Pick a spot</h2><button data-close>Close</button></div><div class="db spots" id="spotPick"></div></dialog>
+
+<dialog id="catchDlg"><form id="catchForm" method="dialog">
+  <div class="dh"><h2 id="cTitle">Log a catch</h2><button type="button" data-close>Cancel</button></div>
+  <div class="db">
+    <img id="cThumb" class="dthumb" alt="" hidden>
+    <label class="btnlike" style="margin-top:10px">Add or change photo<input type="file" accept="image/*" id="cPhoto" hidden></label>
+    <label for="cSpecies">Species</label><input id="cSpecies" list="speciesList" required autocomplete="off"><datalist id="speciesList"></datalist>
+    <div class="g2">
+      <div><label for="cTime">Date and time</label><input id="cTime" type="datetime-local"></div>
+      <div><label for="cOutcome">Kept or released</label><select id="cOutcome"><option value="released">Released</option><option value="kept">Kept</option></select></div>
+      <div><label for="cLen">Length (in)</label><input id="cLen" type="number" inputmode="decimal" step="0.5" min="0"></div>
+      <div><label for="cWt">Weight (lb)</label><input id="cWt" type="number" inputmode="decimal" step="0.1" min="0"></div>
+      <div><label for="cBait">Bait</label><input id="cBait" autocomplete="off"></div>
+      <div><label for="cWater">Water temp (°F)</label><input id="cWater" type="number" inputmode="decimal" step="0.1"></div>
+    </div>
+    <label for="cSpot">Spot</label><input id="cSpot" autocomplete="off">
+    <p class="cond" id="cCond"></p>
+    <fieldset id="sharkSet"><legend><label class="switch" style="margin:0"><input type="checkbox" id="cShark"> Shark release details</label></legend>
+      <div id="sharkBody">
+        <div class="g2">
+          <div><label for="cFight">Fight time (min)</label><input id="cFight" type="number" inputmode="decimal" step="0.1" min="0"></div>
+          <div><label for="cHandle">Handling time (min)</label><input id="cHandle" type="number" inputmode="decimal" step="0.1" min="0"></div>
+          <div><label for="cAir">Out of water (sec)</label><input id="cAir" type="number" inputmode="numeric" min="0"></div>
+          <div><label for="cSex">Sex</label><select id="cSex"><option value="">Unknown</option><option>Female</option><option>Male</option></select></div>
+          <div><label for="cHook">Hook location</label><select id="cHook"><option value="">Not noted</option><option>Jaw corner</option><option>Deep / gut</option><option>Foul hooked</option></select></div>
+          <div><label for="cCircle">Circle hook?</label><select id="cCircle"><option value="">Not noted</option><option>Yes</option><option>No</option></select></div>
+        </div>
+        <label>Release condition</label>
+        <div class="radios" id="cCondR">
+          <label><input type="radio" name="rc" value="1"> 1: Swam off strong</label>
+          <label><input type="radio" name="rc" value="2"> 2: Swam off slowly</label>
+          <label><input type="radio" name="rc" value="3"> 3: Needed reviving</label>
+          <label><input type="radio" name="rc" value="4"> 4: Poor, did not swim off well</label>
+        </div>
+        <label for="cTagNo">Tag number</label><input id="cTagNo" autocomplete="off">
+      </div>
+    </fieldset>
+    <label for="cNotes">Notes</label><textarea id="cNotes"></textarea>
+    <div class="row2"><button type="submit" class="btn-acc" id="cSave">Save</button><button type="button" id="cDel">Delete</button></div>
+  </div>
+</form></dialog>
+
+<div id="toast" role="status" hidden></div>
+<script src="vendor.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
