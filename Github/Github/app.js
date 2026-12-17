@@ -339,7 +339,7 @@ async function loadWaterTemp(L) {
 /* ---------- Gemini ---------- */
 class AIErr extends Error { constructor(code, msg) { super(msg || code); this.code = code; } }
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
-const deadModels = new Set();
+const deadModels = new Set(), noThink = new Set();
 /* Ask Google which Gemini Flash models this key can use, newest first, so the app keeps working as Google retires old ones. */
 async function discoverModels(force) {
   const c = LS.get('models', null);
@@ -362,19 +362,26 @@ async function modelList(field) {
   const v = (S[field] || 'auto').trim();
   return (!v || v === 'auto') ? discoverModels() : v.split(',').map(x => x.trim()).filter(Boolean);
 }
-async function gemini(list, parts, {urls = false, json = true} = {}) {
+async function gemini(list, parts, {urls = false, json = true, think = 'low'} = {}) {
   if (!S.key) throw new AIErr('nokey');
   let last = null, n404 = 0;
   const live = list.filter(m => !deadModels.has(m));
   for (const m of (live.length ? live : list)) {
     const body = {contents: [{role: 'user', parts}], generationConfig: {temperature: 0.2}};
     if (urls) body.tools = [{url_context: {}}]; else if (json) body.generationConfig.responseMimeType = 'application/json';
-    let r;
+    /* Less "thinking" = much faster answers. Older models reject the setting, so retry without it. */
+    const useThink = think && /gemini-[3-9]/.test(m) && !noThink.has(m);
+    if (useThink) body.generationConfig.thinkingConfig = {thinkingLevel: think};
+    const post = b => fetch(`${API}/${encodeURIComponent(m)}:generateContent`, {
+      method: 'POST', headers: {'Content-Type': 'application/json', 'x-goog-api-key': S.key}, body: JSON.stringify(b)});
+    let r, j;
     try {
-      r = await fetch(`${API}/${encodeURIComponent(m)}:generateContent`, {
-        method: 'POST', headers: {'Content-Type': 'application/json', 'x-goog-api-key': S.key}, body: JSON.stringify(body)});
+      r = await post(body); j = await r.json().catch(() => ({}));
+      if (useThink && r.status === 400 && /think/i.test(j.error?.message || '')) {
+        noThink.add(m); delete body.generationConfig.thinkingConfig;
+        r = await post(body); j = await r.json().catch(() => ({}));
+      }
     } catch { throw new AIErr('offline'); }
-    const j = await r.json().catch(() => ({}));
     if (r.ok) {
       const c = j.candidates?.[0];
       const text = (c?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('');
@@ -411,16 +418,23 @@ ${env.rowId && ST ? `Nearest tide station: ${(ST.st.find(r => r[0] === env.rowId
 ${env.tideNow ? `Tide: ${env.tideNow}.` : ''}${env.waterF != null ? ` Water temperature: ${env.waterF.toFixed(0)}°F.` : ''}
 The angler is fishing ${waters}.`;
 }
-const ID_SHAPE = `{"is_fish":true,"common_name":"","scientific_name":"","confidence":"high|medium|low","group":"shark|ray|bony fish|other","alternatives":[{"common_name":"","tell_apart":""}],"id_features":[""],"est_length_in":null,"bait":[{"bait":"","how":""}],"rig_and_technique":"","best_conditions":"","handling":"","table_fare":""}`;
-function idPrompt(typed) {
-  return `You are a fisheries biologist and a veteran fishing guide.
-${typed ? `The angler says they caught: "${typed}". Give guidance for that species.` : 'Identify the fish in this photo.'}
+const ID_SHAPE = `{"is_fish":true,"common_name":"","scientific_name":"","confidence":"high|medium|low","group":"shark|ray|bony fish|other","alternatives":[{"common_name":"","tell_apart":""}],"id_features":[""],"est_length_in":null}`;
+const DETAIL_SHAPE = `{"scientific_name":"","bait":[{"bait":"","how":""}],"rig_and_technique":"","best_conditions":"","handling":"","table_fare":""}`;
+/* Kept short on purpose: a small answer comes back fastest, so the species shows first. */
+function idPrompt() {
+  return `Identify the fish in this photo. You are a fisheries biologist.
 ${ctx()}
-Use the location and season to judge which species are plausible here.
-${typed ? '' : 'Sharks and rays are hard to tell apart in photos: give the most likely species, list look-alikes, and say which features to check (for sharks: snout shape, first dorsal fin position, interdorsal ridge, fin tip markings, teeth). If no fish is visible, set is_fish false and say what you see in common_name.'}
+Use the location and season to judge which species are plausible here. Sharks and rays look alike in photos: give the most likely species and the look-alikes. If no fish is visible, set is_fish false and say what you see in common_name.
 Reply with JSON in exactly this shape:
 ${ID_SHAPE}
-Rules: short plain strings. bait: the 3 to 5 best baits for this species here and this time of year, with how to rig or present each. rig_and_technique: one or two sentences. best_conditions: tide, time of day and water temperature this species prefers here. handling: how to handle and release it so it survives (for sharks: keep it in the water when you can, never lift by the tail or gills, cut the leader close if the hook is deep, revive facing into the current). est_length_in: your estimate from the photo if possible, otherwise null.`;
+Keep it short: id_features at most 3 brief items (for sharks, the features to check, such as snout shape, first dorsal position, interdorsal ridge, fin tips); alternatives at most 2. est_length_in: estimate from the photo or null.`;
+}
+function detailPrompt(sp, sci) {
+  return `You are a veteran fishing guide. The angler caught: ${sp}${sci ? ` (${sci})` : ''}.
+${ctx()}
+Reply with JSON in exactly this shape:
+${DETAIL_SHAPE}
+Rules: short plain strings. bait: the 3 to 5 best baits for this species here and this time of year, with how to rig or present each. rig_and_technique: one or two sentences. best_conditions: tide, time of day and water temperature this species prefers here. handling: how to handle and release it so it survives (for sharks: keep it in the water when you can, never lift by the tail or gills, cut the leader close if the hook is deep, revive facing into the current).`;
 }
 const FWC = 'https://myfwc.com/fishing/saltwater/recreational/';
 const FWC_MAP = [[/goliath|itajara/, 'goliath'], [/shark|hammerhead|carcharhinus|sphyrna|ginglymostoma|galeocerdo|negaprion|rhizoprionodon/, 'sharks'], [/snook|centropomus/, 'snook'], [/red ?drum|redfish|sciaenops/, 'red-drum'], [/black drum|pogonias/, 'black-drum'], [/sea ?trout|speckled trout|cynoscion nebulosus/, 'spotted-seatrout'], [/weakfish|cynoscion regalis/, 'weakfish'], [/tarpon|megalops/, 'tarpon'], [/grouper|\bgag\b|scamp|\bhind\b|epinephelus|mycteroperca|hyporthodus/, 'groupers'], [/snapper|lutjanus|rhomboplites|ocyurus|pristipomoides/, 'snappers'], [/cobia|rachycentron/, 'cobia'], [/king ?mackerel|kingfish|scomberomorus cavalla/, 'king-mackerel'], [/spanish mackerel|scomberomorus maculatus/, 'spanish-mackerel'], [/pompano|\bpermit\b|trachinotus|alectis/, 'permit'], [/sheepshead|archosargus/, 'sheepshead'], [/flounder|paralichthys/, 'flounder'], [/tripletail|lobotes/, 'tripletail'], [/barracuda|sphyraena/, 'barracuda'], [/bluefish|pomatomus/, 'bluefish'], [/bonefish|albula/, 'bonefish'], [/dolphin|mahi|coryphaena/, 'dolphinfish'], [/wahoo|acanthocybium/, 'wahoo'], [/amberjack|almaco|seriola/, 'amberjack'], [/sea bass|centropristis/, 'black-sea-bass'], [/hogfish|lachnolaimus/, 'hogfish'], [/triggerfish|balistes/, 'triggerfish'], [/tilefish|lopholatilus|caulolatilus/, 'tilefish'], [/porgy|pagrus/, 'red-porgy'], [/mullet|mugil/, 'mullet'], [/lionfish|pterois/, 'lionfish'], [/puffer|sphoeroides/, 'puffer'], [/tuna|marlin|sailfish|swordfish|spearfish|thunnus|istiophorus|xiphias|makaira|kajikia|katsuwonus|euthynnus/, 'billfish-tuna'], [/\bspot\b|croaker|leiostomus|micropogonias/, 'spot-croaker']];
@@ -471,7 +485,7 @@ async function prepImage(file) {
     c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
     return c.toDataURL('image/jpeg', q);
   };
-  const full = mk(1280, .85), thumb = mk(360, .72);
+  const full = mk(1024, .8), thumb = mk(360, .72);
   bmp.close?.();
   return {full, thumb, b64: full.split(',')[1]};
 }
@@ -484,43 +498,57 @@ async function identify(file, typed) {
   if (file) {
     try { img = await prepImage(file); } catch { return toast('Could not read that photo. Try another.'); }
   }
-  const st = {img, typed, id: null, idErr: null, reg: null, regErr: null, regLive: false, src: null};
+  const st = {img, typed, t0: Date.now(), id: null, idErr: null, det: null, detErr: null, reg: null, regErr: null, regLive: false, src: null};
   lastId = st;
-  const paint = () => { if (run === idRun) out.innerHTML = idHtml(st); };
+  const paint = () => { if (run === idRun) { out.innerHTML = idHtml(st); tickEl(); } };
   paint();
   out.scrollIntoView({behavior: 'smooth', block: 'start'});
-  try {
-    const parts = [{text: idPrompt(typed)}];
-    if (img) parts.push({inline_data: {mime_type: 'image/jpeg', data: img.b64}});
-    const r = await gemini(await modelList('mId'), parts, {json: true});
-    st.id = parseJSON(r.text) || {is_fish: false, common_name: 'Could not read the answer. Try again.'};
-    if (typed && !st.id.common_name) st.id.common_name = typed;
-  } catch (e) { st.idErr = aiMsg(e); paint(); return; }
-  paint();
-  if (st.id.is_fish === false) return;
-  const sp = st.id.common_name, sci = st.id.scientific_name, src = regSources(sp, sci);
-  st.src = src;
-  try {
-    if (!src.urls.length) throw new AIErr('nourls');
-    const r = await gemini(await modelList('mReg'), [{text: regPrompt(sp, sci, src.urls)}], {urls: true});
-    st.reg = parseJSON(r.text);
-    st.regLive = (r.urlMeta || []).some(u => /SUCCESS/.test(u.urlRetrievalStatus || ''));
-    if (!st.reg) throw new AIErr('api', 'unreadable');
-  } catch (e) {
-    if (e.code === 'badkey' || e.code === 'offline') { st.regErr = aiMsg(e); paint(); return; }
+  if (typed) st.id = {is_fish: true, common_name: typed, group: /shark/i.test(typed) ? 'shark' : ''};
+  else {
     try {
-      const r = await gemini(await modelList('mId'), [{text: regPrompt(sp, sci, [])}], {json: true});
-      st.reg = parseJSON(r.text); st.regLive = false;
-      if (!st.reg) throw new AIErr('api');
-    } catch (e2) { st.regErr = aiMsg(e2.code === 'api' && e.code !== 'nourls' ? e : e2); }
+      const r = await gemini(await modelList('mId'), [{text: idPrompt()}, {inline_data: {mime_type: 'image/jpeg', data: img.b64}}], {json: true});
+      st.id = parseJSON(r.text) || {is_fish: false, common_name: 'Could not read the answer. Try again.'};
+    } catch (e) { st.idErr = aiMsg(e); paint(); return; }
   }
   paint();
+  if (st.id.is_fish === false) return;
+  const sp = st.id.common_name, sci = st.id.scientific_name;
+  const details = (async () => {
+    try {
+      const r = await gemini(await modelList('mId'), [{text: detailPrompt(sp, sci)}], {json: true});
+      st.det = parseJSON(r.text) || {};
+      if (!st.id.scientific_name && st.det.scientific_name) st.id.scientific_name = st.det.scientific_name;
+    } catch (e) { st.detErr = aiMsg(e); }
+    paint();
+  })();
+  const rules = (async () => {
+    const src = regSources(sp, sci); st.src = src;
+    try {
+      if (!src.urls.length) throw new AIErr('nourls');
+      const r = await gemini(await modelList('mReg'), [{text: regPrompt(sp, sci, src.urls)}], {urls: true});
+      st.reg = parseJSON(r.text);
+      st.regLive = (r.urlMeta || []).some(u => /SUCCESS/.test(u.urlRetrievalStatus || ''));
+      if (!st.reg) throw new AIErr('api', 'unreadable');
+    } catch (e) {
+      if (e.code === 'badkey' || e.code === 'offline') { st.regErr = aiMsg(e); paint(); return; }
+      try {
+        const r = await gemini(await modelList('mId'), [{text: regPrompt(sp, sci, [])}], {json: true});
+        st.reg = parseJSON(r.text); st.regLive = false;
+        if (!st.reg) throw new AIErr('api');
+      } catch (e2) { st.regErr = aiMsg(e2.code === 'api' && e.code !== 'nourls' ? e : e2); }
+    }
+    paint();
+  })();
+  await Promise.all([details, rules]);
 }
+/* Seconds counter on each spinner, so a slow connection doesn't look frozen. */
+function tickEl() { if (lastId) $$('#idOut .el').forEach(e => e.textContent = Math.round((Date.now() - lastId.t0) / 1000) + 's'); }
+setInterval(tickEl, 1000);
 function idHtml(st) {
-  const spin = t => `<p><span class="spin"></span>${t}</p>`;
+  const spin = t => `<p><span class="spin"></span>${t} <span class="el hint"></span></p>`;
   let h = st.img ? `<img class="shot" src="${st.img.full}" alt="Your catch">` : '';
   if (st.idErr) return h + `<article class="card"><p>${esc(st.idErr)}</p></article>`;
-  if (!st.id) return h + `<article class="card">${spin(st.typed ? 'Looking it up…' : 'Identifying your fish…')}</article>`;
+  if (!st.id) return h + `<article class="card">${spin('Identifying your fish…')}</article>`;
   const d = st.id;
   if (d.is_fish === false) return h + `<article class="card"><strong>No fish found</strong><p>${esc(d.common_name)}</p><p class="hint">Try a side-on photo of the whole fish, in good light.</p></article>`;
   const conf = {high: 'High confidence', medium: 'Medium confidence', low: 'Low confidence'}[d.confidence] || '';
@@ -529,7 +557,7 @@ function idHtml(st) {
   if (Array.isArray(d.alternatives) && d.alternatives.length) h += `<p class="hint" style="margin-top:10px"><b>Could also be:</b> ${d.alternatives.map(a => `${esc(a.common_name)}${a.tell_apart ? ` (${esc(a.tell_apart)})` : ''}`).join('; ')}</p>`;
   h += `</article>`;
   if (st.regErr) h += `<article class="card verdict v-check"><div class="vh">Couldn't check the rules</div><p>${esc(st.regErr)}</p>${offLinks()}</article>`;
-  else if (!st.reg) h += `<article class="card verdict v-check">${spin('Checking current regulations…')}</article>`;
+  else if (!st.reg) h += `<article class="card verdict v-check"><h2>Can I keep it?</h2>${spin('Reading the official rules…')}</article>`;
   else {
     const r = st.reg, v = ['keep', 'release', 'closed', 'prohibited'].includes(r.verdict) ? r.verdict : 'check';
     const title = {keep: 'Legal to keep', release: 'Release it', closed: 'Season closed: release it', prohibited: 'Prohibited: release it', check: 'Check the rules'}[v];
@@ -540,9 +568,12 @@ function idHtml(st) {
       ${srcHtml(st.src, r.official_url)}
       <p class="hint">AI can be wrong and rules change. Confirm before you keep a fish.</p></article>`;
   }
-  const bait = Array.isArray(d.bait) ? d.bait.filter(b => b && b.bait) : [];
-  if (bait.length || d.rig_and_technique) h += `<article class="card"><h2>Bait and technique</h2><ul class="rows">${bait.map(b => `<li><span><b>${esc(b.bait)}</b><br><small class="hint">${esc(b.how)}</small></span></li>`).join('')}</ul>${d.rig_and_technique ? `<p>${esc(d.rig_and_technique)}</p>` : ''}${d.best_conditions ? `<p class="hint"><b>Best conditions:</b> ${esc(d.best_conditions)}</p>` : ''}</article>`;
-  if (d.handling || d.table_fare) h += `<article class="card"><h2>Handling and release</h2>${d.handling ? `<p>${esc(d.handling)}</p>` : ''}${d.table_fare ? `<p class="hint"><b>On the table:</b> ${esc(d.table_fare)}</p>` : ''}</article>`;
+  const t = st.det || {};
+  const bait = Array.isArray(t.bait) ? t.bait.filter(b => b && b.bait) : [];
+  if (!st.det && !st.detErr) h += `<article class="card"><h2>Bait and handling</h2>${spin('Getting bait and release tips…')}</article>`;
+  else if (st.detErr) h += `<article class="card"><h2>Bait and handling</h2><p class="hint">${esc(st.detErr)}</p></article>`;
+  if (bait.length || t.rig_and_technique) h += `<article class="card"><h2>Bait and technique</h2><ul class="rows">${bait.map(b => `<li><span><b>${esc(b.bait)}</b><br><small class="hint">${esc(b.how)}</small></span></li>`).join('')}</ul>${t.rig_and_technique ? `<p>${esc(t.rig_and_technique)}</p>` : ''}${t.best_conditions ? `<p class="hint"><b>Best conditions:</b> ${esc(t.best_conditions)}</p>` : ''}</article>`;
+  if (t.handling || t.table_fare) h += `<article class="card"><h2>Handling and release</h2>${t.handling ? `<p>${esc(t.handling)}</p>` : ''}${t.table_fare ? `<p class="hint"><b>On the table:</b> ${esc(t.table_fare)}</p>` : ''}</article>`;
   h += `<button class="big btn-acc" id="logThis" type="button">Log this catch</button>`;
   return h;
 }
